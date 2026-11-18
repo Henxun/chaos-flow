@@ -1,0 +1,108 @@
+# 风险分级策略。评分用加权因子，硬规则优先于分数（只能上调，不能下调）。
+version: 1
+
+thresholds:
+  R0: [0, 19]
+  R1: [20, 39]
+  R2: [40, 69]
+  R3: [70, 100]
+
+weights:
+  data_safety: 25
+  architecture_impact: 20
+  security: 20
+  compatibility: 15
+  reversibility: 10
+  scope: 10
+
+# 因子取值域：low=0.0 / medium=0.5 / high=1.0，也接受 0..1 的数值
+factor_scale:
+  low: 0.0
+  medium: 0.5
+  high: 1.0
+
+# 硬规则：命中即把等级抬到至少 minimum。match 是任务 tags 里的标记。
+hard_rules:
+  - match: production_data
+    minimum: R3
+  - match: secret_or_signing_key
+    minimum: R3
+  - match: destructive_operation
+    minimum: R3
+  - match: production_release
+    minimum: R3
+  - match: security_boundary_change
+    minimum: R3
+  - match: public_api_breaking_change
+    minimum: R2
+  - match: ipc_protocol_change
+    minimum: R2
+  - match: threading_model_change
+    minimum: R2
+  - match: new_production_dependency
+    minimum: R2
+  - match: db_schema_change
+    minimum: R2
+  - match: gpu_lifecycle_change
+    minimum: R2
+  - match: platform_adaptation_change
+    minimum: R2
+
+# R2 的"有条件审批"：满足任一条件才需要人工批准；否则带着影响分析+回滚方案自动推进。
+r2_approval_conditions:
+  - architecture_baseline_change
+  - breaking_compatibility
+  - security_boundary_change
+  - irreversible_migration
+
+execution:
+  R0:
+    autonomous: true
+    require_review: false
+    require_tests: false
+    require_impact_analysis: false
+    require_rollback_plan: false
+  R1:
+    autonomous: true
+    require_review: true
+    require_tests: true
+    require_impact_analysis: false
+    require_rollback_plan: false
+  R2:
+    autonomous: true
+    require_review: true
+    require_tests: true
+    require_impact_analysis: true
+    require_rollback_plan: true
+    approval:
+      conditional: true
+      conditions_from: r2_approval_conditions
+  R3:
+    autonomous: false
+    require_review: true
+    require_tests: true
+    require_impact_analysis: true
+    require_rollback_plan: true
+    approval:
+      required: true
+      explicit_user: true
+
+# 操作级审批矩阵（覆盖单条动作，不看任务等级）
+operations:
+  read_files: { levels: [R0, R1, R2, R3], auto: true }
+  edit_code: { auto: true }
+  install_dependency:
+    R0: auto
+    R1: whitelist
+    R2: approve
+    R3: approve
+  delete_files:
+    R0: task_scoped_only
+    R1: task_scoped_only
+    R2: approve
+    R3: approve
+  git_commit: { auto: true, R2: gate, R3: approve }
+  git_push: { auto: false, R0: approve, R1: approve, R2: approve, R3: approve }
+  git_force_push: { auto: false, R0: approve, R1: approve, R2: approve, R3: approve }
+  release: { auto: false, R0: deny, R1: deny, R2: deny, R3: approve }
+  production_operation: { auto: false, R0: deny, R1: deny, R2: deny, R3: approve }

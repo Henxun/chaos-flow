@@ -1,0 +1,12 @@
+# 项目级 Codex 配置（<project>/.codex/config.toml）
+# 只放这个项目需要的覆盖：认证、模型提供商、全局权限策略都不属于这里。
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 5
+
+# 项目记忆指向本项目的工作流状态目录
+[mcp_servers.chaos_memory]
+command = "chaos-memory-mcp"
+args = ["--project", "."]
+env = { CHAOS_FLOW_PROJECT_ROOT = "." }

@@ -1,0 +1,49 @@
+# 阶段 → 负责 Agent，以及哪些 Agent 可以并行
+version: 1
+
+max_concurrent_subagents: 5
+default_subagent_effort: medium
+
+stages:
+  ANALYZING:
+    owner: requirement
+    parallel: [repository-explorer]
+    outputs: [requirement.md, analysis.md]
+  DESIGNING:
+    owner: architect
+    parallel: []
+    outputs: [design.md]
+  TEST_PLANNING:
+    owner: tester
+    parallel: []
+    outputs: [test-plan.md]
+  TDD:
+    owner: tester
+    parallel: []
+    outputs: [test-plan.md]
+  IMPLEMENTING:
+    owner: developer
+    parallel: []
+    outputs: [implementation.md]
+  REVIEWING:
+    owner: reviewer
+    parallel: [tester]
+    outputs: [code-review.md]
+  VERIFYING:
+    owner: qa
+    parallel: []
+    outputs: [verification.md]
+  COMPLETED:
+    owner: memory
+    parallel: [orchestrator]
+    outputs: [acceptance.md, final-report.md]
+
+# 文件所有权：同一时刻一个路径只能有一个写入者
+ownership:
+  writer_agents: [developer, tester, memory]
+  readonly_agents: [orchestrator, requirement, repository-explorer, architect, reviewer, qa]
+  rules:
+    - "reviewer 不得修改被审查代码"
+    - "architect 设计阶段不得改业务实现"
+    - "developer 不得覆盖 tester 正在写的测试文件"
+    - "跨 agent 文件交接必须由 orchestrator 确认"

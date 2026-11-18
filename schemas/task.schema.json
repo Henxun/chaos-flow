@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Henxun/chaos-flow/schemas/task.schema.json",
+  "title": "chaos-flow task",
+  "type": "object",
+  "required": ["id", "title", "status", "created_at", "project", "request", "risk", "execution"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^TASK-[0-9]{3,}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "status": {
+      "type": "string",
+      "enum": ["CREATED", "ANALYZING", "DESIGNING", "TEST_PLANNING", "TDD", "IMPLEMENTING",
+               "REVIEWING", "VERIFYING", "WAITING_APPROVAL", "NEEDS_REDESIGN", "BLOCKED",
+               "FAILED", "COMPLETED", "CANCELLED"]
+    },
+    "type": {
+      "type": "string",
+      "enum": ["feature", "bugfix", "refactor", "architecture", "debugging", "dependency_upgrade", "chore"]
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "project": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "root_path": { "type": "string" }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["description"],
+      "properties": {
+        "description": { "type": "string", "minLength": 1 },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "acceptance_criteria": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": ["level", "score"],
+      "properties": {
+        "level": { "type": "string", "enum": ["R0", "R1", "R2", "R3"] },
+        "score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "factors": { "type": "object" },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "approval_required": { "type": "boolean" },
+        "approval": { "type": "object" },
+        "mitigation": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "required": ["autonomous", "current_agent"],
+      "properties": {
+        "autonomous": { "type": "boolean" },
+        "current_agent": { "type": "string" },
+        "retry_count": { "type": "integer", "minimum": 0 },
+        "implementation_retries": { "type": "integer", "minimum": 0 },
+        "review_cycles": { "type": "integer", "minimum": 0 },
+        "test_retries": { "type": "integer", "minimum": 0 },
+        "agent_depth": { "type": "integer", "minimum": 0 },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "at"],
+            "properties": {
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "at": { "type": "string" },
+              "agent": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "artifacts": { "type": "object", "additionalProperties": { "type": "string" } },
+    "git": {
+      "type": "object",
+      "properties": {
+        "base_branch": { "type": "string" },
+        "worktree": { "type": ["string", "null"] },
+        "branch": { "type": ["string", "null"] },
+        "auto_commit": { "type": "boolean" },
+        "auto_push": { "type": "boolean" },
+        "auto_merge": { "type": "boolean" }
+      }
+    },
+    "memory_refs": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,0 +1,29 @@
+# 项目级工作流覆盖。只能收紧全局策略，不能放宽（见 chaos_flow/config.py）。
+project:
+  id: camera-studio
+  name: Camera Studio
+  type: desktop-application
+
+workflow:
+  autonomous: true
+
+  # 收紧示例：这个项目的重试预算更小
+  limits:
+    max_implementation_retries: 2
+    max_review_cycles: 2
+
+  git:
+    auto_commit: false
+    auto_push: false
+    auto_merge: false
+
+risk:
+  # 追加硬规则（只能追加，不能删改全局规则）
+  hard_rules:
+    - match: camera_device_access
+      minimum: R2
+
+memory:
+  search:
+    limit: 6
+    recency_half_life_days: 120

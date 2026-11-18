@@ -1,0 +1,30 @@
+# ~/.codex/config.toml
+#
+# 这是 Codex 侧的配置。注意它只负责 Codex 自己的行为（模型、审批、沙盒、MCP），
+# 任务状态机与 R0–R3 风险引擎由 chaos-flow 负责，两者叠加才是完整控制。
+
+# 模型：填你账号实际可用的模型，不要照抄示例。
+# model = "<your-available-model>"
+model_reasoning_effort = "high"
+
+# Codex 原生审批策略：遇到需要审批的动作时请求确认。
+approval_policy = "on-request"
+
+# 只允许在工作区内写。chaos-flow 的 R3 拦截是第二道闸，不是替代品。
+sandbox_mode = "workspace-write"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 5
+default_subagent_reasoning_effort = "medium"
+
+# 项目记忆 MCP。把 command 换成你机器上可用的启动方式：
+#   - 已 pip install chaos-flow： command = "chaos-memory-mcp"
+#   - 用源码：                     command = "python", args = ["-m", "chaos_flow.memory.server"], 并设 PYTHONPATH
+[mcp_servers.chaos_memory]
+command = "chaos-memory-mcp"
+args = ["--project", "."]
+startup_timeout_sec = 20
+tool_timeout_sec = 30
+
+env = { CHAOS_FLOW_PROJECT_ROOT = "." }

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Henxun/chaos-flow/schemas/event.schema.json",
+  "title": "chaos-flow workflow event",
+  "type": "object",
+  "required": ["event_id", "task_id", "timestamp", "event_type", "result"],
+  "properties": {
+    "event_id": { "type": "string", "pattern": "^evt-[0-9a-f]{12,}$" },
+    "task_id": { "type": "string" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "agent": { "type": ["string", "null"] },
+    "event_type": {
+      "type": "string",
+      "enum": ["task.created", "agent.started", "agent.completed", "memory.retrieved",
+               "risk.assessed", "artifact.created", "gate.passed", "gate.failed",
+               "approval.requested", "approval.granted", "approval.rejected",
+               "test.completed", "git.changed", "task.transitioned", "task.completed",
+               "workflow.error"]
+    },
+    "stage": { "type": ["string", "null"] },
+    "artifact": { "type": ["string", "null"] },
+    "risk_level": { "type": ["string", "null"], "enum": ["R0", "R1", "R2", "R3", null] },
+    "result": { "type": "string", "enum": ["success", "failure", "skipped", "pending"] },
+    "details": { "type": "object" }
+  }
+}

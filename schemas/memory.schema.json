@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Henxun/chaos-flow/schemas/memory.schema.json",
+  "title": "chaos-flow memory entry",
+  "type": "object",
+  "required": ["project_id", "type", "title", "content"],
+  "properties": {
+    "id": { "type": "string" },
+    "project_id": { "type": "string", "minLength": 1 },
+    "type": {
+      "type": "string",
+      "enum": ["Architecture", "Decision", "Convention", "Bug", "Solution", "Constraint", "Lesson", "Environment"]
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "content": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["PROPOSED", "VERIFIED", "SUPERSEDED", "INVALID"] },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "importance": { "type": "integer", "minimum": 1, "maximum": 5 },
+    "source_task_id": { "type": ["string", "null"] },
+    "source_file": { "type": ["string", "null"] },
+    "tags": { "type": "array", "items": { "type": "string" } }
+  }
+}

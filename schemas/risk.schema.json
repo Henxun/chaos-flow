@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Henxun/chaos-flow/schemas/risk.schema.json",
+  "title": "chaos-flow risk assessment",
+  "type": "object",
+  "required": ["level", "score", "factors", "reasons", "approval_required"],
+  "properties": {
+    "level": { "type": "string", "enum": ["R0", "R1", "R2", "R3"] },
+    "score": { "type": "number", "minimum": 0, "maximum": 100 },
+    "score_before_hard_rules": { "type": "number", "minimum": 0, "maximum": 100 },
+    "factors": {
+      "type": "object",
+      "required": ["data_safety", "architecture_impact", "security", "compatibility", "reversibility", "scope"],
+      "additionalProperties": { "type": ["number", "string"] }
+    },
+    "reasons": { "type": "array", "items": { "type": "string" } },
+    "hard_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["match", "minimum"],
+        "properties": {
+          "match": { "type": "string" },
+          "minimum": { "type": "string", "enum": ["R2", "R3"] }
+        }
+      }
+    },
+    "approval_required": { "type": "boolean" },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "required": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "kind": { "type": "string", "enum": ["hard_rule", "conditional", "level", "none"] }
+      }
+    },
+    "mitigation": { "type": "array", "items": { "type": "string" } }
+  }
+}

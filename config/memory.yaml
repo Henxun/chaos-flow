@@ -1,0 +1,62 @@
+# 长期项目记忆
+version: 1
+
+storage:
+  # 相对项目根；为空则用平台标准数据目录（macOS: ~/Library/Application Support, Windows: %LOCALAPPDATA%, Linux: ~/.local/share）
+  db_path: .workflow/state/memory.db
+  vectors_path: .workflow/state/vectors
+  export_dir: .workflow/memory-export
+
+embedding:
+  # hash = 内置确定性字符 n-gram 哈希向量，离线、零依赖；可替换为外部 provider
+  provider: hash
+  dim: 256
+  # provider: python_module:callable 时，callable(texts: list[str]) -> list[list[float]]
+  external: null
+
+search:
+  weights:
+    semantic: 0.35
+    keyword: 0.25
+    importance: 0.15
+    confidence: 0.15
+    recency: 0.10
+  limit: 8
+  min_score: 0.05
+  include_statuses: [PROPOSED, VERIFIED]
+  exclude_statuses: [INVALID, SUPERSEDED]
+  # 半衰期（天），用于 recency 归一化
+  recency_half_life_days: 180
+
+curation:
+  default_status: PROPOSED
+  auto_verify: false
+  dedupe_similarity: 0.92
+  max_content_chars: 4000
+
+types:
+  - Architecture
+  - Decision
+  - Convention
+  - Bug
+  - Solution
+  - Constraint
+  - Lesson
+  - Environment
+
+statuses:
+  - PROPOSED
+  - VERIFIED
+  - SUPERSEDED
+  - INVALID
+
+permissions:
+  orchestrator: { search: true, create: false, update: false, supersede: false }
+  requirement: { search: true, create: false, update: false, supersede: false }
+  repository-explorer: { search: true, create: false, update: false, supersede: false }
+  architect: { search: true, create: false, update: false, supersede: false }
+  developer: { search: true, create: false, update: false, supersede: false }
+  tester: { search: true, create: false, update: false, supersede: false }
+  reviewer: { search: true, create: false, update: false, supersede: false }
+  qa: { search: true, create: false, update: false, supersede: false }
+  memory: { search: true, create: true, update: true, supersede: true }

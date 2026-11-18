@@ -1,0 +1,166 @@
+# chaos-flow — 全局 Workflow 定义
+# 项目可用 .workflow/project.yaml 覆盖任意子树；覆盖规则是"深度合并，项目优先"，
+# 但治理类字段（risk.policy / git.auto_push 等）只允许收紧，不允许放宽（见 config.py 的 hardening 规则）。
+version: 1
+
+workflow:
+  name: codex-software-development
+  autonomous: true
+  default_branch: main
+  # 任务目录相对路径（相对项目根）
+  tasks_dir: .workflow/tasks
+  state_dir: .workflow/state
+  logs_dir: .workflow/logs
+  reports_dir: .workflow/reports
+  worktrees_dir: .workflow/worktrees
+
+  # Git 默认最保守：不自动提交、不推送、不合并。
+  # 项目层只能关闭（它们本来已是 false），打开会被 config.py 拒绝。
+  git:
+    auto_commit: false
+    auto_push: false
+    auto_merge: false
+
+  states:
+    - CREATED
+    - ANALYZING
+    - DESIGNING
+    - TEST_PLANNING
+    - TDD
+    - IMPLEMENTING
+    - REVIEWING
+    - VERIFYING
+    - WAITING_APPROVAL
+    - NEEDS_REDESIGN
+    - BLOCKED
+    - FAILED
+    - COMPLETED
+    - CANCELLED
+
+  initial_state: CREATED
+
+  terminal_states:
+    - COMPLETED
+    - FAILED
+    - CANCELLED
+
+  transitions:
+    CREATED: [ANALYZING, CANCELLED]
+    ANALYZING: [DESIGNING, BLOCKED, FAILED, CANCELLED]
+    DESIGNING: [TEST_PLANNING, WAITING_APPROVAL, NEEDS_REDESIGN, BLOCKED, CANCELLED]
+    TEST_PLANNING: [TDD, BLOCKED, FAILED, CANCELLED]
+    TDD: [IMPLEMENTING, BLOCKED, FAILED, CANCELLED]
+    IMPLEMENTING: [REVIEWING, WAITING_APPROVAL, NEEDS_REDESIGN, BLOCKED, FAILED, CANCELLED]
+    REVIEWING: [IMPLEMENTING, VERIFYING, BLOCKED, NEEDS_REDESIGN, CANCELLED]
+    VERIFYING: [IMPLEMENTING, WAITING_APPROVAL, COMPLETED, BLOCKED, FAILED, CANCELLED]
+    WAITING_APPROVAL: [DESIGNING, IMPLEMENTING, VERIFYING, REVIEWING, CANCELLED]
+    NEEDS_REDESIGN: [DESIGNING, CANCELLED]
+    BLOCKED: [ANALYZING, DESIGNING, IMPLEMENTING, REVIEWING, VERIFYING, CANCELLED]
+    FAILED: [ANALYZING, CANCELLED]
+    COMPLETED: []
+    CANCELLED: []
+
+  limits:
+    max_implementation_retries: 3
+    max_review_cycles: 3
+    max_test_retries: 3
+    max_agent_depth: 2
+
+  # 进入某个状态前必须存在的产物（相对任务目录）
+  artifacts:
+    required:
+      ANALYZING:
+        - requirement.md
+        - analysis.md
+      DESIGNING:
+        - design.md
+      TEST_PLANNING:
+        - test-plan.md
+      REVIEWING:
+        - code-review.md
+      VERIFYING:
+        - verification.md
+      COMPLETED:
+        - acceptance.md
+        - final-report.md
+    # 产物最短字数（去掉空白后），防止交空白文档
+    min_chars: 400
+    # 模板里预置的占位符，未替换掉就不算完成
+    placeholder_tokens:
+      - "<<FILL>>"
+    # 每个产物必须包含的章节标题（不含 # 前缀，大小写不敏感的前缀匹配）
+    required_sections:
+      requirement.md:
+        - Background
+        - Goals
+        - Non-Goals
+        - Functional Requirements
+        - Acceptance Criteria
+      analysis.md:
+        - Repository Analysis
+        - Impact
+      design.md:
+        - Background
+        - Existing Architecture
+        - Proposed Architecture
+        - Module Responsibilities
+        - Interface Definitions
+        - Data Flow
+        - Thread and Process Model
+        - Resource Ownership
+        - Error Handling
+        - Cross-platform Compatibility
+        - Migration Strategy
+        - Rollback Strategy
+        - Risks
+      test-plan.md:
+        - Test Scope
+        - Unit Tests
+        - Integration Tests
+        - Failure Tests
+        - Regression Tests
+        - Expected Results
+      code-review.md:
+        - Summary
+        - Findings
+        - Review Result
+      verification.md:
+        - Environment
+        - Commands
+        - Results
+        - Evidence
+      acceptance.md:
+        - Requirement Coverage
+        - Test Results
+        - Known Limitations
+        - Residual Risks
+        - Final Decision
+
+  # 质量门禁：进入该状态时除产物外还要通过的检查（由 checks.py 实现）
+  gates:
+    design:
+      after: DESIGNING
+      checks: [design_schema, risk_assessment, architecture_consistency]
+    implementation:
+      after: IMPLEMENTING
+      checks: [design_conformance, no_unrelated_changes, static_analysis]
+    review:
+      after: REVIEWING
+      checks: [review_result_ok]
+      reject_severity: [critical, high]
+    verification:
+      after: VERIFYING
+      checks: [tests_executed, evidence_present]
+    acceptance:
+      after: COMPLETED
+      checks: [acceptance_criteria_closed, residual_risks_listed]
+
+  # 任务类型 → 阶段子集（避免小修复也跑完十阶段）
+  flows:
+    bugfix: [CREATED, ANALYZING, TDD, IMPLEMENTING, REVIEWING, VERIFYING, COMPLETED]
+    feature: [CREATED, ANALYZING, DESIGNING, TEST_PLANNING, TDD, IMPLEMENTING, REVIEWING, VERIFYING, COMPLETED]
+    refactor: [CREATED, ANALYZING, DESIGNING, TEST_PLANNING, TDD, IMPLEMENTING, REVIEWING, VERIFYING, COMPLETED]
+    architecture: [CREATED, ANALYZING, DESIGNING, WAITING_APPROVAL, TEST_PLANNING, IMPLEMENTING, REVIEWING, VERIFYING, COMPLETED]
+    debugging: [CREATED, ANALYZING, IMPLEMENTING, REVIEWING, VERIFYING, COMPLETED]
+    dependency_upgrade: [CREATED, ANALYZING, DESIGNING, TEST_PLANNING, IMPLEMENTING, VERIFYING, COMPLETED]
+    chore: [CREATED, IMPLEMENTING, VERIFYING, COMPLETED]

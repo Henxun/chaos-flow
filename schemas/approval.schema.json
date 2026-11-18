@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Henxun/chaos-flow/schemas/approval.schema.json",
+  "title": "chaos-flow approval record",
+  "type": "object",
+  "required": ["task_id", "status", "requested_at", "risk_level"],
+  "properties": {
+    "task_id": { "type": "string" },
+    "status": { "type": "string", "enum": ["PENDING", "GRANTED", "REJECTED"] },
+    "risk_level": { "type": "string", "enum": ["R0", "R1", "R2", "R3"] },
+    "reason": { "type": "string" },
+    "kind": { "type": "string", "enum": ["hard_rule", "conditional", "level", "operation"] },
+    "operation": { "type": "string" },
+    "requested_at": { "type": "string", "format": "date-time" },
+    "decided_at": { "type": ["string", "null"] },
+    "decided_by": { "type": ["string", "null"] },
+    "note": { "type": ["string", "null"] },
+    "stage": { "type": ["string", "null"] }
+  }
+}

@@ -1,0 +1,105 @@
+id: TASK-001
+title: 视频帧跨进程分发：pipe 改共享内存环形缓冲
+status: COMPLETED
+type: feature
+created_at: '2026-11-17T23:52:20Z'
+updated_at: '2026-11-18T00:03:20Z'
+project:
+  id: demo
+  root_path: /private/tmp/cf-final
+request:
+  description: 视频帧跨进程分发：pipe 改共享内存环形缓冲
+  tags:
+  - ipc_protocol_change
+  acceptance_criteria:
+  - 帧不丢
+  - 1080p p99 延迟<16ms
+risk:
+  level: R2
+  score: 60.0
+  factors:
+    data_safety: 0.0
+    architecture_impact: 1.0
+    security: 0.5
+    compatibility: 1.0
+    reversibility: 0.5
+    scope: 1.0
+  reasons:
+  - 视频帧跨进程分发：pipe 改共享内存环形缓冲
+  - 硬规则命中 ipc_protocol_change → 至少 R2
+  approval_required: false
+  approval:
+    required: false
+    reason: R2 未命中条件，带影响分析与回滚方案自动推进
+    kind: none
+  mitigation:
+  - 槽位 refcount 超时回收，防泄漏
+  - 段名带用户 SID，创建失败降级回 pipe
+execution:
+  autonomous: true
+  current_agent: memory
+  retry_count: 0
+  implementation_retries: 0
+  review_cycles: 1
+  test_retries: 0
+  agent_depth: 0
+  history:
+  - from: CREATED
+    to: ANALYZING
+    at: '2026-11-17T23:55:06Z'
+    agent: orchestrator
+    reason: 阶段推进
+  - from: ANALYZING
+    to: DESIGNING
+    at: '2026-11-17T23:56:52Z'
+    agent: requirement
+    reason: 阶段推进
+  - from: DESIGNING
+    to: TEST_PLANNING
+    at: '2026-11-17T23:57:12Z'
+    agent: architect
+    reason: 阶段推进
+  - from: TEST_PLANNING
+    to: TDD
+    at: '2026-11-17T23:57:12Z'
+    agent: tester
+    reason: 阶段推进
+  - from: TDD
+    to: IMPLEMENTING
+    at: '2026-11-17T23:57:12Z'
+    agent: tester
+    reason: 阶段推进
+  - from: IMPLEMENTING
+    to: REVIEWING
+    at: '2026-11-17T23:58:18Z'
+    agent: developer
+    reason: 阶段推进
+  - from: REVIEWING
+    to: IMPLEMENTING
+    at: '2026-11-17T23:58:58Z'
+    agent: developer
+    reason: 修 high 项与 medium 项
+  - from: IMPLEMENTING
+    to: REVIEWING
+    at: '2026-11-17T23:59:37Z'
+    agent: developer
+    reason: 修完重审
+  - from: REVIEWING
+    to: VERIFYING
+    at: '2026-11-18T00:00:44Z'
+    agent: developer
+    reason: 阶段推进
+  - from: VERIFYING
+    to: COMPLETED
+    at: '2026-11-18T00:03:20Z'
+    agent: qa
+    reason: 阶段推进
+artifacts: {}
+git:
+  base_branch: main
+  worktree: null
+  branch: null
+  auto_commit: false
+  auto_push: false
+  auto_merge: false
+memory_refs: []
