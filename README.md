@@ -168,6 +168,7 @@ chaos events [<ID>] [--stats]            # JSONL 事件日志
 chaos validate                          # 自检配置/模板/schema/任务文件
 chaos template design                   # 输出文档模板
 chaos worktree create <ID> <role>       # Git Worktree 隔离
+chaos panel [--examples]                # 本地可视化面板（只读，仅绑回环）
 chaos memory ...                        # 记忆检索与维护
 ```
 
@@ -185,7 +186,7 @@ chaos-flow/
 ├── codex/             global/AGENTS.md · config.toml · agents/ · skills/
 ├── project-templates/ 项目级 AGENTS.md · .codex/ · .agents/skills/ · .workflow/
 ├── docs/              architecture/ · decisions/
-├── tests/             56 个用例（unittest，零额外依赖）
+├── tests/             166 个用例（unittest，零额外依赖）
 └── install.sh
 ```
 
@@ -237,17 +238,42 @@ chaos worktree remove TASK-001 developer --delete-branch
 `chaos events --stats` 统计事件分布、失败次数、审批次数。它回答的不是
 “Codex 最后说了什么”，而是“它做了什么、在哪一步失败过”。
 
+## 可视化面板
+
+一条命令起本地只读面板，在浏览器里复盘任务怎么走的、在哪被门禁拦下：
+
+```bash
+chaos panel --examples        # 用 examples/ 里的真实运行数据渲染，无需初始化项目
+chaos panel                   # 读当前项目的 .workflow/
+chaos panel --port 0 --no-open  # 随机端口、不自动开浏览器（适合脚本/远程）
+```
+
+三个视图：
+
+| 视图 | 路径 | 看什么 |
+|---|---|---|
+| **状态机流程图** | `/flow` | 14 个状态节点与 51 条流转边；当前任务位置高亮，被门禁拒绝的边标红并标注次数 |
+| **质量看板** | `/quality` | 门禁拒绝统计（按阶段/门禁码）、风险分布、各阶段停留时长 |
+| **任务时间线** | `/timeline` | 按时间轴铺开单任务的 29 个事件点：推进、拦截与通过；同秒事件折叠成簇，点开看 `violations/checks` 原文；下方是阶段停留带状图 |
+
+约束：
+
+- **只绑定回环地址。** 只接受 `127.0.0.1` / `::1` / `localhost`，其他主机名直接拒绝退出（exit 2），不监听任何外部接口；服务 GET-only、只读，没有写操作面。
+- **零新依赖。** 只用标准库 `http.server`，前端是包内静态资产，不需要 Node 或构建步骤。
+- **V1 是静态历史数据面板。** 每次请求重读事件文件，刷新即见最新数据；不做实时事件流推送（tail），也不做多工作流目录对比。
+- 数据源为 `examples/` 或当前项目 `.workflow/`；单个 `task.yaml` 解析失败时该任务被跳过，其余任务照常统计，页面顶部黄条列出被跳过的任务与原因。
+
 ## 测试
 
 ```bash
 cd chaos-flow && PYTHONPATH=src python3 -m unittest discover -s tests -q
 ```
 
-56 个用例，只依赖标准库的 `unittest`（Python 3.10+，SQLite 需带 FTS5）。
+166 个用例，只依赖标准库的 `unittest`（Python 3.10+，SQLite 需带 FTS5）。
 `tests/test_cli.py` 与 `tests/test_memory.py` 里的 MCP 用例以子进程方式真跑 CLI 与 MCP server。
 
 ## 明确不做的
 
 - 不做会话动态压缩引擎（Context Manager 是独立后续模块，不推翻现有架构）。
-- 不做 Web 服务或桌面管理平台。
+- 不做 Web 服务或桌面管理平台（唯一的网络面是只读、仅绑回环的 `chaos panel`）。
 - 不评价代码质量，不自动合并，不自动发布。`git_push` 在任何风险等级都要人工批准。
