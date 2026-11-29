@@ -49,3 +49,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 chaos_flow = ["../../config/*.yaml", "../../schemas/*.json", "../../templates/*.md"]
+"chaos_flow.panel" = ["static/*"]

@@ -338,6 +338,20 @@ def cmd_quality(ctx: Ctx) -> int:
     return EXIT_USAGE
 
 
+# ---------------------------------------------------------------- panel
+def cmd_panel(ctx: Ctx) -> int:
+    """启动本地可视化面板（薄壳：只做参数转发，逻辑在 panel 包）。"""
+    from .panel import run_panel
+
+    return run_panel(
+        ctx.root,
+        examples=bool(ctx.args.examples),
+        host=str(ctx.args.host),
+        port=int(ctx.args.port),
+        open_browser=not ctx.args.no_open,
+    )
+
+
 # ---------------------------------------------------------------- risk
 def cmd_risk(ctx: Ctx) -> int:
     args = ctx.args
@@ -749,6 +763,13 @@ def build_parser() -> argparse.ArgumentParser:
     qs.add_parser("type", help="mypy")
     qs.add_parser("coverage", help="coverage run + report")
     p.set_defaults(func=cmd_quality)
+
+    p = sub.add_parser("panel", help="本地可视化面板（只读，仅绑定回环地址）")
+    p.add_argument("--examples", action="store_true", help="使用 examples/ 演示数据源（与 --root 同给时优先）")
+    p.add_argument("--host", default="127.0.0.1", help="绑定地址：仅允许 127.0.0.1/::1/localhost")
+    p.add_argument("--port", type=int, default=8765, help="端口（0 = 系统随机分配）")
+    p.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+    p.set_defaults(func=cmd_panel)
 
     p = sub.add_parser("risk", help="评估/重评风险")
     p.add_argument("task_id", nargs="?")

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chaos-flow 面板</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">chaos-flow 面板</span>
+  <nav class="tabs" id="tabs">
+    <a href="/flow">状态机</a>
+    <a href="/quality">质量看板</a>
+    <a href="/timeline">时间线</a>
+  </nav>
+  <span class="meta" id="meta-label"></span>
+  <label class="task-picker">任务 <select id="task-select"></select></label>
+</header>
+<main id="view" class="view"></main>
+<aside id="detail" class="detail" hidden></aside>
+<footer class="foot">
+  只读面板 · 数据源 <span id="source-label"></span> · 时间默认 UTC 显示 ·
+  状态机图：红边 = 产物门禁拒绝（A 形状），节点红标 = 门禁检查拒绝（B 形状）；
+  质量看板：全局 = 各任务之和；时间线：同秒事件成簇可展开
+</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
