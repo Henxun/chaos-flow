@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chaos-flow"
-version = "1.0.0"
+version = "1.1.0"
 description = "Hybrid autonomous software-development workflow: Codex CLI as execution engine, Git as change ledger, SQLite as long-term project memory, risk-based governance."
 readme = "README.md"
 requires-python = ">=3.10"
