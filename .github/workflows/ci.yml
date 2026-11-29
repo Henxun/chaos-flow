@@ -9,6 +9,10 @@ on:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    # 单 job 上限：测试套件本地 ~2s、CI 实测 <2min。设 15min 是为了让挂死
+    # （而非变慢）在可预期时间内失败并产出日志——首次 tag 前真跑时，测试
+    # 夹具的死锁曾让两个 job 静默挂到手动取消。不是给慢测试留余量。
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
