@@ -159,15 +159,23 @@ class MCPStdioTests(unittest.TestCase):
 
         env = dict(os.environ)
         env["PYTHONPATH"] = str(SRC)
+        # 子进程输出编码钉死 UTF-8（server 的 JSON ensure_ascii=False 含中文）；
+        # 父进程同样显式 UTF-8 解码。否则 Windows 按 locale（cp1252）解码
+        # UTF-8 字节会在 subprocess 的 _readerthread 里抛 UnicodeDecodeError，
+        # 线程死亡导致 communicate 返回 stdout=None（CI Windows 实测）。
+        env["PYTHONIOENCODING"] = "utf-8"
         payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n"
         proc = subprocess.run(
             [sys.executable, "-m", "chaos_flow.memory.server", "--project", str(root)],
             input=payload,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
             env=env,
         )
+        if proc.stdout is None:  # 防御：reader 线程异常时 communicate 会静默返回 None
+            raise AssertionError(f"MCP server 无 stdout；rc={proc.returncode} stderr={proc.stderr!r}")
         return proc, [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
 
     def test_initialize_and_tools_list(self):
