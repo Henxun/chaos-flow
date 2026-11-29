@@ -25,6 +25,12 @@ jobs:
         run: chaos validate
       - name: Unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Lint
+        run: chaos quality lint
+      - name: Type check
+        run: chaos quality type
+      - name: Coverage
+        run: chaos quality coverage
       - name: Installer dry run
         run: ./install.sh --dry-run --codex-home "$RUNNER_TEMP/codex" --skills-home "$RUNNER_TEMP/skills"
         shell: bash

@@ -13,7 +13,31 @@ authors = [{ name = "Henxun" }]
 dependencies = ["PyYAML>=6.0"]
 
 [project.optional-dependencies]
-dev = ["jsonschema>=4.0"]
+dev = [
+  "jsonschema>=4.0",
+  "ruff==0.17.5",
+  "mypy==2.4.1",
+  "coverage[toml]==7.17.3",
+]
+
+[tool.ruff.lint]
+# 显式钉死规则集：E4/E7/E9（pycodestyle 确定性错误）+ F（Pyflakes 真实错误）。
+# 跨 ruff 版本稳定，本地与 CI 同口径；风格类规则交人工 Reviewer（见 ADR 0001 边界）。
+select = ["E4", "E7", "E9", "F"]
+
+[tool.coverage.run]
+source = ["src/chaos_flow"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = ["pragma: no cover", "if __name__ == .__main__.:"]
+
+[tool.mypy]
+# 可选依赖 PyYAML/jsonschema 不随包提供类型存根（运行时为可选降级依赖）。
+# 仅对这两个第三方模块关闭"缺存根"报错，不忽略项目内任何类型错误。
+[[tool.mypy.overrides]]
+module = ["yaml", "jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
 
 [project.scripts]
 chaos = "chaos_flow.cli:main"
