@@ -5,12 +5,21 @@
 不依赖浏览器（前端渲染由 app.js 在客户端完成，本用例验证服务端契约与数据正确性）。
 
 注意：本机/CI 的系统代理会劫持回环请求（http_proxy），全部请求走 ProxyHandler({})。
+
+夹具防挂死（CI macOS/Windows 曾挂死在此，FlowOps 定位根因）：
+- Popen 显式 encoding="utf-8"：Windows 默认按 locale（cp1252）解码子进程的 UTF-8
+  输出，启动行的「→」变乱码导致匹配失败；
+- 端口匹配用 ASCII 正则 + "chaos panel" 前缀，不依赖任何非 ASCII 字符；
+- stderr 由 daemon 线程持续 drain 到缓冲区，主线程永不做无界 read()；
+- 整个 setUpClass 有界（budget 秒）；失败时 terminate→wait→kill 后抛诊断信息
+  （setUpClass 失败时 unittest 不会调用 tearDownClass，必须自己收拾子进程）。
 """
 from __future__ import annotations
 
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -23,6 +32,9 @@ from helpers import ROOT
 
 CLI = [sys.executable, "-m", "chaos_flow.cli"]
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# ASCII 安全的启动行匹配：cli 打印 `chaos panel → http://127.0.0.1:<port>/`，
+# 只认 ASCII 前缀 + URL 本身，不依赖「→」字符在传输中不变形。
+_URL_RE = re.compile(r"http://127\.0\.0\.1:(\d+)/")
 
 
 def _env() -> dict[str, str]:
@@ -44,28 +56,47 @@ class PanelE2ETests(unittest.TestCase):
             CLI + ["panel", "--examples", "--no-open", "--port", "0"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",  # 不依赖 locale：Windows 默认 cp1252 会把 UTF-8 输出解成乱码
+            errors="replace",
             env=_env(),
         )
-        cls.base = cls._wait_for_url(cls.proc)
+        try:
+            cls.base = cls._wait_for_url(cls.proc, budget=45.0)
+        except BaseException:
+            # setUpClass 抛错时 unittest 不会跑 tearDownClass：在这里收拾子进程
+            cls._shutdown(cls.proc)
+            raise
 
     @classmethod
-    def _wait_for_url(cls, proc: subprocess.Popen) -> str:
-        """从启动行解析 `chaos panel → http://127.0.0.1:<port>/`。"""
-        lines: queue.Queue[str] = queue.Queue()
+    def _wait_for_url(cls, proc: subprocess.Popen, *, budget: float) -> str:
+        """在有限预算内等待子进程报告监听地址，返回不带尾斜杠的 base URL。
 
-        def _pump() -> None:
+        stdout 逐行入队；stderr 由 daemon 线程持续 drain（主线程永不做无界 read，
+        否则子进程不退出就永远没有 EOF，CI 会挂死）；超时或子进程提前退出时抛
+        AssertionError，诊断信息含已见 stdout 行、stderr 尾部、存活状态。
+        """
+        out_q: "queue.Queue[str]" = queue.Queue()
+        err_buf: list[str] = []
+
+        def _pump_out() -> None:
             assert proc.stdout is not None
             for line in proc.stdout:
-                lines.put(line)
-            lines.put("")  # EOF 哨兵
+                out_q.put(line)
+            out_q.put("")  # EOF 哨兵
 
-        threading.Thread(target=_pump, daemon=True).start()
-        deadline = time.time() + 20
+        def _pump_err() -> None:
+            assert proc.stderr is not None
+            for line in proc.stderr:
+                err_buf.append(line)  # list.append 原子；持续排水防管道塞死
+
+        threading.Thread(target=_pump_out, daemon=True).start()
+        threading.Thread(target=_pump_err, daemon=True).start()
+
+        deadline = time.time() + budget
         seen: list[str] = []
         while time.time() < deadline:
             try:
-                line = lines.get(timeout=0.5)
+                line = out_q.get(timeout=0.5)
             except queue.Empty:
                 if proc.poll() is not None:
                     break
@@ -73,27 +104,39 @@ class PanelE2ETests(unittest.TestCase):
             if line == "":
                 break
             seen.append(line.rstrip())
-            if "chaos panel →" in line:
-                return line.split("chaos panel →", 1)[1].strip().rstrip("/")
-        stderr = proc.stderr.read() if proc.stderr else ""
-        raise AssertionError(f"面板未在 20s 内报告监听地址；stdout={seen} stderr={stderr}")
+            m = _URL_RE.search(line)
+            if m and "chaos panel" in line:
+                return m.group(0).rstrip("/")
+        alive = proc.poll() is None
+        rc = proc.poll()
+        stderr_tail = "".join(err_buf[-20:]).strip()
+        raise AssertionError(
+            f"面板未在 {budget:.0f}s 内报告监听地址"
+            f"（子进程{'仍存活' if alive else f'已退出 rc={rc}'}）；"
+            f"stdout={seen}；stderr 尾部={stderr_tail!r}"
+        )
 
     @classmethod
-    def tearDownClass(cls):
-        proc = cls.proc
-        if proc is None:
-            return
+    def _shutdown(cls, proc: subprocess.Popen) -> None:
+        """失败与收尾共用：terminate → wait → kill，关管道，确保不留孤儿进程。"""
         proc.terminate()
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
-        # 杀干净：确认子进程已退出，避免端口/进程泄漏影响后续用例
-        assert proc.poll() is not None
         for stream in (proc.stdout, proc.stderr):
             if stream is not None:
                 stream.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        proc = cls.proc
+        if proc is None:
+            return
+        # 杀干净：确认子进程已退出，避免端口/进程泄漏影响后续用例
+        cls._shutdown(proc)
+        assert proc.poll() is not None
 
     # ---------------------------------------------------------------- 工具
     def _get(self, path: str, *, retries: int = 20):
