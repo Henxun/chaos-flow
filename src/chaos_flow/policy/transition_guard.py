@@ -68,17 +68,12 @@ class TransitionGuard:
 
         # ARTIFACT-GATE: only the target state is checked. Checking the source too would
         # make a stage requirement a precondition of that same stage.
-        checked: list[str] = []
         violations: list[Violation] = []
         for state in (to_state,):
             if not self.artifacts.required_for(state):
                 continue
-            found = self.artifacts.validate(task_dir, state)
-            if found:
-                checked.append(state)
-                violations.extend(found)
+            violations.extend(self.artifacts.validate(task_dir, state))
         if violations:
-            scope = "、".join(dict.fromkeys(checked))
             return GuardResult(
                 False,
                 "artifact_missing",

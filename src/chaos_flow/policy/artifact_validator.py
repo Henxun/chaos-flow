@@ -39,12 +39,53 @@ def _headings(text: str) -> list[str]:
 
 
 def normalize_heading(text: str) -> str:
-    """把「## 1. Existing Architecture」与「## Existing Architecture」视作同一节。"""
-    stripped = re.sub(r"^\s*\(?\d+[\.\)]\s*", "", text)
+    """把「## 2.1 Results」/「(2.1) Results」/「## Results」归一到 results。
+
+    剥 1..N 级数字编号（含括号形式），但不误剥「3D Rendering」这类以数字
+    开头、后接非编号字符的标题。
+    """
+    stripped = re.sub(r"^\s*\(?\d+(?:\.\d+)*(?:[\.\)]\s+|\s+)", "", text)
     return re.sub(r"[\s`*_]+", " ", stripped).strip().lower()
 
 
 _normalize = normalize_heading
+
+
+@dataclass(frozen=True)
+class SectionResult:
+    text: str
+    code: str     # ok / section_not_found / duplicate_section / empty_section
+    title: str
+
+
+def extract_section(text: str, title: str, *, min_chars: int = 1) -> SectionResult:
+    """按「规范化后精确相等」取某标题下的正文，并返回结构化结果码。
+
+    - 找不到标题 → section_not_found
+    - ≥2 个标题归一到同一 title → duplicate_section（text 为空，宁可 FAIL 不误判）
+    - 正文 strip 后长度 < min_chars → empty_section
+    - 否则 ok
+    """
+    want = normalize_heading(title)
+    lines = text.splitlines(keepends=True)
+    found = 0
+    start_body = 0
+    pos = 0
+    for line in lines:
+        m = HEADING_RE.match(line.rstrip("\n"))
+        if m and normalize_heading(m.group(2)) == want:
+            found += 1
+            if found == 1:
+                start_body = pos + len(line)
+        pos += len(line)
+    if found == 0:
+        return SectionResult("", "section_not_found", title)
+    if found >= 2:
+        return SectionResult("", "duplicate_section", title)
+    body = text[start_body:].strip()
+    if len(body) < min_chars:
+        return SectionResult("", "empty_section", title)
+    return SectionResult(body, "ok", title)
 
 
 class ArtifactValidator:
