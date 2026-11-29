@@ -11,7 +11,12 @@ from .util import ChaosError
 
 def _git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout
+        ["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout,
+        # git 输出可能含非 ASCII（分支名/路径/错误信息）。不指定编码按 locale
+        # 解码：Windows cp1252 会在 subprocess 读线程抛 UnicodeDecodeError。
+        # 与 quality.py 的工具执行器同一修复模式。
+        encoding="utf-8",
+        errors="replace",
     )
 
 

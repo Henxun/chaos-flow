@@ -129,7 +129,12 @@ def check_design_conformance(task: Task, mgr: TaskManager) -> CheckResult:
 def _git_status(root: Path) -> list[str] | None:
     try:
         out = subprocess.run(
-            ["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, timeout=20
+            ["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, timeout=20,
+            # 文件名可能含非 ASCII（中文路径）。不指定编码按 locale 解码：
+            # Windows cp1252 会在 subprocess 读线程里抛 UnicodeDecodeError。
+            # 与 quality.py 的工具执行器同一修复模式（CI Windows 实测过崩溃机理）。
+            encoding="utf-8",
+            errors="replace",
         )
     except (OSError, subprocess.SubprocessError):
         return None

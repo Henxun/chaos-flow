@@ -881,7 +881,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _reconfigure_stdio() -> None:
+    """入口一次性把 stdout/stderr 切到 UTF-8（Windows cp1252 产品级修复）。
+
+    Windows 本地控制台默认 cp1252，print 中文/符号字符（✔ · ✘ 等）会抛
+    UnicodeEncodeError 直接崩溃——CI 上已有 PYTHONIOENCODING=utf-8 兜底
+    （双保险保留），本地用户没有这层，所以在这里修。errors="replace" 保证
+    极端终端也不再因单字符失败。reconfigure 自 3.7 可用（requires-python
+    >=3.10 无碍）；stdout 被测试/重定向换成 StringIO 等无该方法的对象时
+    静默跳过。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass  # 流已关闭或环境不支持：保持原状，不阻断 CLI
+
+
 def main(argv: list[str] | None = None) -> int:
+    _reconfigure_stdio()
     parser = build_parser()
     raw = list(sys.argv[1:] if argv is None else argv)
     # --json 是全局选项：允许写在子命令之后，先把它提到前面再交给 argparse
