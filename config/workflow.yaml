@@ -88,7 +88,8 @@ workflow:
     # 模板里预置的占位符，未替换掉就不算完成
     placeholder_tokens:
       - "<<FILL>>"
-    # 每个产物必须包含的章节标题（不含 # 前缀，大小写不敏感的前缀匹配）
+    # 每个产物必须包含的章节标题（不含 # 前缀，规范化后精确相等，容忍 1..N 级数字编号；
+    # 如「2.1 Results」「(2.1) Results」都归一到 results；「##Results」无空格不算标题）
     required_sections:
       requirement.md:
         - Background
@@ -143,7 +144,8 @@ workflow:
       checks: [design_schema, risk_assessment, architecture_consistency]
     implementation:
       after: IMPLEMENTING
-      checks: [design_conformance, no_unrelated_changes, static_analysis]
+      checks: [design_conformance, static_analysis]
+      report_checks: [no_unrelated_changes]  # 需语义判断，只报告不拦截
     review:
       after: REVIEWING
       checks: [review_result_ok]
@@ -154,6 +156,21 @@ workflow:
     acceptance:
       after: COMPLETED
       checks: [acceptance_criteria_closed, residual_risks_listed]
+
+  # 质量基线：工具命令与覆盖率下限是治理基线（config.py FORBIDDEN_OVERRIDES 保护，项目层不可覆盖）。
+  # CLI `chaos quality lint|type|coverage` 与门禁 static_analysis 共用这里的 argv，保证 CI 与 gate 同口径。
+  quality:
+    tools:
+      lint: { argv: ["ruff", "check", "src", "tests"], timeout: 120 }
+      type: { argv: ["mypy", "src/chaos_flow"], timeout: 180 }
+    coverage:
+      run_argv: ["coverage", "run", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
+      report_argv: ["coverage", "report", "-m"]
+      total_floor: 60
+      gate_floor: 85
+      json_out: coverage.json
+    evidence:
+      test_command_patterns: ["unittest", "pytest", "coverage run"]
 
   # 任务类型 → 阶段子集（避免小修复也跑完十阶段）
   flows:

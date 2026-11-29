@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import sqlite3
 import struct
@@ -259,7 +260,7 @@ class MemoryDB:
             out.append(data)
         return out
 
-    def all_vectors(self, project_id: str, *, provider: str) -> list[tuple[str, list[float]]]:
+    def all_vectors(self, project_id: str, *, provider: str) -> builtins.list[tuple[str, builtins.list[float]]]:
         rows = self.conn.execute(
             "SELECT m.id, v.vector, v.dim FROM memories m JOIN memory_vectors v ON v.memory_id=m.id"
             " WHERE m.project_id=? AND v.provider=?",
@@ -271,7 +272,7 @@ class MemoryDB:
             out.append((row["id"], list(struct.unpack(f"<{dim}f", row["vector"]))))
         return out
 
-    def keyword_hits(self, project_id: str, query: str, *, limit: int = 50) -> list[tuple[str, float]]:
+    def keyword_hits(self, project_id: str, query: str, *, limit: int = 50) -> builtins.list[tuple[str, float]]:
         """FTS5 检索，返回 (memory_id, 归一化得分)。"""
         cleaned = query.strip()
         if not cleaned:

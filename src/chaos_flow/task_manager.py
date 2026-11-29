@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -428,14 +429,14 @@ class TaskManager:
             "dir": str(task.dir),
         }
 
-    def _missing_artifacts(self, task: Task, state: str) -> list[str]:
+    def _missing_artifacts(self, task: Task, state: str) -> builtins.list[str]:
         return [
             name
             for name in self.guard.artifacts.required_for(state)
             if not (task.dir / name).exists() or name in {v.artifact for v in self.guard.artifacts.validate(task.dir, state)}
         ]
 
-    def next_actions(self, task: Task) -> list[str]:
+    def next_actions(self, task: Task) -> builtins.list[str]:
         flow_next = self.state_machine.flow_next(task.type, task.status)
         actions: list[str] = []
         if self.state_machine.is_terminal(task.status):

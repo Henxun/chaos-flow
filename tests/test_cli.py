@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-from helpers import LOW_RISK, Sandbox, filled, template
+from helpers import LOW_RISK, Sandbox, filled
 
 from chaos_flow.cli import main
 from chaos_flow.config import load_bundle

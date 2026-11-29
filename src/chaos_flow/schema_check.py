@@ -54,7 +54,7 @@ def validate(instance: Any, schema_name_or_dict: str | dict, *, label: str = "")
     return _BuiltinValidator(schema).errors(instance, path="")
 
 
-_TYPE_MAP = {
+_TYPE_MAP: dict[str, type | tuple[type, ...]] = {
     "object": dict,
     "array": list,
     "string": str,

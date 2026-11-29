@@ -1,7 +1,8 @@
 """质量门禁的实际检查逻辑。
 
-每个 check 返回 CheckResult。其中 advisory=True 的检查只报告不拦截
-（例如"变更是否与本任务无关"需要判断业务语义，代码只能给信号）。
+每个 check 返回 CheckResult。advisory=True 的检查只报告不拦截（例如
+"变更是否与本任务无关"需要判断业务语义，代码只能给信号），它们只出现在
+配置里的 report_checks 中；gates.*.checks 里不允许出现 advisory 项。
 """
 
 from __future__ import annotations
@@ -13,10 +14,26 @@ from pathlib import Path
 from typing import Callable
 
 from .config import ConfigBundle
-from .policy.artifact_validator import HEADING_RE, ArtifactValidator, normalize_heading
+from .policy.artifact_validator import ArtifactValidator, SectionResult, extract_section
 from .task_manager import Task, TaskManager
 
 REJECT_WORDS = ("reject", "rejected", "changes requested", "blocked", "不通过", "驳回", "需返工")
+#: 结论列"未满足"判定。中文按子串（"否/未满足/未达成"），英文按 token 整词，
+#: 避免 "no" 子串误伤 "nonblocking"/"notes attached" 这类合法英文结论。
+UNMET_ZH_SUBSTR = ("否", "未满足", "未达成")
+UNMET_EN_WORDS = ("no",)
+DEFAULT_TEST_PATTERNS = ("unittest", "pytest", "coverage run")
+
+
+def _verdict_unmet(verdict: str) -> bool:
+    low = verdict.lower()
+    if any(w in low for w in UNMET_ZH_SUBSTR):
+        return True
+    toks = [t for t in re.split(r"[^a-z]+", low) if t]
+    if any(t in UNMET_EN_WORDS for t in toks):
+        return True
+    # "not met" 相邻两词也算未满足（等价 "no"）
+    return any(a == "not" and b == "met" for a, b in zip(toks, toks[1:]))
 
 
 @dataclass
@@ -31,20 +48,34 @@ class CheckResult:
 
 
 def _section(text: str, title: str) -> str:
-    """取出某个标题下的正文，容忍「## 1. Title」这类带编号的标题。"""
-    want = normalize_heading(title)
-    lines = text.splitlines(keepends=True)
-    start: int | None = None
-    pos = 0
-    for line in lines:
-        m = HEADING_RE.match(line.rstrip("\n"))
-        if m:
-            if start is None and normalize_heading(m.group(2)) == want:
-                start = pos + len(line)
-            elif start is not None:
-                return text[start:pos].strip()
-        pos += len(line)
-    return text[start:].strip() if start is not None else ""
+    """薄包装：只取正文，兼容旧的「不关心 reason code」调用。"""
+    return extract_section(text, title).text
+
+
+def _section_detail(text: str, title: str) -> SectionResult:
+    """需要理由码的检查走这里，拿到结构化 code。"""
+    return extract_section(text, title)
+
+
+def _reason(code: str, title: str) -> str:
+    """把 section code 变成 CheckResult.detail 里的稳定理由码。"""
+    if code == "ok":
+        return ""
+    return f"{code}:{title}"
+
+
+def _tokens(line: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", line.lower()) if t]
+
+
+def _exit_zero_recorded(text: str, tool: str) -> bool:
+    """同一行出现工具名且出现独立 token 0 → 记为一条 exit-zero 记录。"""
+    want = tool.lower()
+    for line in text.splitlines():
+        toks = _tokens(line)
+        if want in toks and "0" in toks:
+            return True
+    return False
 
 
 def _read(task: Task, name: str) -> str:
@@ -90,11 +121,9 @@ def check_architecture_consistency(task: Task, mgr: TaskManager) -> CheckResult:
 
 def check_design_conformance(task: Task, mgr: TaskManager) -> CheckResult:
     impl = _read(task, "implementation.md")
-    if len(impl.strip()) < 40:
-        return CheckResult(
-            "design_conformance", False, "implementation.md 缺失或过短：需要记录实际改动与偏离设计之处", advisory=True
-        )
-    return CheckResult("design_conformance", True, "implementation.md 已记录", advisory=True)
+    if len(re.sub(r"\s+", "", impl)) < 40:
+        return CheckResult("design_conformance", False, "short_section:implementation.md")
+    return CheckResult("design_conformance", True, "implementation.md 已记录")
 
 
 def _git_status(root: Path) -> list[str] | None:
@@ -110,6 +139,7 @@ def _git_status(root: Path) -> list[str] | None:
 
 
 def check_no_unrelated_changes(task: Task, mgr: TaskManager) -> CheckResult:
+    """报告项（不拦截）：变更是否都与本任务相关需要语义判断。"""
     root = Path(mgr.root)
     lines = _git_status(root)
     if lines is None:
@@ -123,59 +153,109 @@ def check_no_unrelated_changes(task: Task, mgr: TaskManager) -> CheckResult:
     )
 
 
+def _workflow_quality(mgr: TaskManager) -> dict:
+    return (mgr.bundle.workflow.get("quality") or {})
+
+
 def check_static_analysis(task: Task, mgr: TaskManager) -> CheckResult:
+    """先查 verification.md 的 Results 证据，证据齐了再真跑 ruff/mypy。
+
+    证据优先：缺 ruff 记录 → evidence_missing:exit_zero:ruff；缺 mypy →
+    evidence_missing:exit_zero:mypy；证据齐全但工具不可用/失败 → reason code。
+    """
     verify = _read(task, "verification.md")
-    results = _section(verify, "Results")
-    if any(word in results.lower() for word in ("fmt", "lint", "clippy", "ruff", "basedpyright", "mypy")):
-        return CheckResult("static_analysis", True, "verification.md 记录了静态检查结果", advisory=True)
-    return CheckResult("static_analysis", True, "verification.md 未提及静态检查，建议补充", advisory=True)
+    results = _section_detail(verify, "Results")
+    if results.code != "ok":
+        return CheckResult("static_analysis", False, _reason(results.code, "Results"))
+    if not _exit_zero_recorded(results.text, "ruff"):
+        return CheckResult("static_analysis", False, "evidence_missing:exit_zero:ruff")
+    if not _exit_zero_recorded(results.text, "mypy"):
+        return CheckResult("static_analysis", False, "evidence_missing:exit_zero:mypy")
+
+    from .quality import reason, run_tool
+
+    quality = _workflow_quality(mgr)
+    cwd = Path(mgr.root) if getattr(mgr, "root", None) else Path.cwd()
+    for name in ("lint", "type"):
+        run = run_tool(name, quality, cwd=cwd)
+        if not run.available or run.returncode != 0:
+            return CheckResult("static_analysis", False, f"static_analysis_missing:{reason(run)}")
+    return CheckResult("static_analysis", True, "ruff 与 mypy 均有 exit-zero 记录且实跑通过")
 
 
 def check_review_result_ok(task: Task, mgr: TaskManager) -> CheckResult:
     review = _read(task, "code-review.md")
-    result = _section(review, "Review Result") or review[-400:]
-    if not result.strip():
-        return CheckResult("review_result_ok", False, "code-review.md 缺少 Review Result 结论")
-    low = result.lower()
+    sec = _section_detail(review, "Review Result")
+    if sec.code != "ok":
+        return CheckResult("review_result_ok", False, _reason(sec.code, "Review Result"))
+    low = sec.text.lower()
     hits = [w for w in REJECT_WORDS if w in low]
     if hits:
-        return CheckResult("review_result_ok", False, f"审查结论未通过（命中 {hits}）")
+        return CheckResult("review_result_ok", False, "review_rejected")
     return CheckResult("review_result_ok", True, "审查结论通过")
 
 
 def check_tests_executed(task: Task, mgr: TaskManager) -> CheckResult:
     verify = _read(task, "verification.md")
-    cmds = _section(verify, "Commands")
-    results = _section(verify, "Results")
-    if not cmds:
-        return CheckResult("tests_executed", False, "verification.md 的 Commands 为空：没有执行记录")
-    if not results:
-        return CheckResult("tests_executed", False, "verification.md 的 Results 为空：没有结果")
-    return CheckResult("tests_executed", True, "有命令与结果记录")
+    cmds = _section_detail(verify, "Commands")
+    results = _section_detail(verify, "Results")
+    if cmds.code != "ok" or results.code != "ok":
+        title = "Commands" if cmds.code != "ok" else "Results"
+        bad = cmds if cmds.code != "ok" else results
+        return CheckResult("tests_executed", False, _reason(bad.code, title))
+    evidence = _workflow_quality(mgr).get("evidence") or {}
+    patterns = [str(p).lower() for p in (evidence.get("test_command_patterns") or DEFAULT_TEST_PATTERNS)]
+    cmd_low = cmds.text.lower()
+    if not any(p in cmd_low for p in patterns):
+        return CheckResult("tests_executed", False, "no_test_command")
+    res_low = results.text.lower()
+    has_ran_ok = bool(re.search(r"ran\s+\d+\s+tests", res_low)) and "ok" in res_low
+    if not (has_ran_ok or _exit_zero_recorded(results.text, "tests")):
+        return CheckResult("tests_executed", False, "evidence_missing:exit_zero:tests")
+    return CheckResult("tests_executed", True, "有真实测试命令与通过记录")
 
 
 def check_evidence_present(task: Task, mgr: TaskManager) -> CheckResult:
-    evidence = _section(_read(task, "verification.md"), "Evidence")
-    if len(evidence) < 20:
-        return CheckResult("evidence_present", False, "Evidence 段缺失或过短：需要真实输出、截图或日志")
-    return CheckResult("evidence_present", True, f"Evidence 长度 {len(evidence)}")
+    sec = _section_detail(_read(task, "verification.md"), "Evidence")
+    if sec.code != "ok":
+        return CheckResult("evidence_present", False, _reason(sec.code, "Evidence"))
+    real = bool(re.search(r"ran\s+\d+\s+tests", sec.text.lower())) or bool(re.search(r"\bok\b", sec.text.lower()))
+    if len(sec.text) < 20 or not real:
+        return CheckResult("evidence_present", False, "evidence_missing:test_output")
+    return CheckResult("evidence_present", True, f"Evidence 长度 {len(sec.text)}")
 
 
 def check_acceptance_criteria_closed(task: Task, mgr: TaskManager) -> CheckResult:
     criteria = list(task.data["request"].get("acceptance_criteria") or [])
-    coverage = _section(_read(task, "acceptance.md"), "Requirement Coverage")
-    if not coverage:
-        return CheckResult("acceptance_criteria_closed", False, "acceptance.md 缺少 Requirement Coverage")
+    coverage = _section_detail(_read(task, "acceptance.md"), "Requirement Coverage")
+    if coverage.code != "ok":
+        return CheckResult("acceptance_criteria_closed", False, _reason(coverage.code, "Requirement Coverage"))
     if not criteria:
-        return CheckResult("acceptance_criteria_closed", True, "任务未声明验收条件，仅检查章节存在", advisory=True)
+        # 无 criteria 时沿用旧行为（只看章节存在），但不再 advisory。
+        return CheckResult("acceptance_criteria_closed", True, "任务未声明验收条件，仅检查章节存在")
+
     def squash(text: str) -> str:
         # 比较时忽略空白与常见标点差异：表格里 "延迟 <16ms" 与登记项 "延迟<16ms" 视为同一条
         return re.sub(r"[\s`*_|:：，,。;；]+", "", text).lower()
 
-    haystack = squash(coverage)
+    haystack = squash(coverage.text)
     missing = [c for c in criteria if squash(c) and squash(c)[:40] not in haystack]
     if missing:
-        return CheckResult("acceptance_criteria_closed", False, f"未覆盖：{missing}")
+        return CheckResult("acceptance_criteria_closed", False, f"missing:{missing}")
+
+    # 结论列：Requirement Coverage 表格里对应行的第二列写"否/未满足/未达成/no/not met"即 FAIL
+    for line in coverage.text.splitlines():
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) < 3:
+            continue
+        verdict = cells[2].lower()
+        if not _verdict_unmet(verdict):
+            continue
+        row = squash(line)
+        for c in criteria:
+            key = squash(c)[:40]
+            if key and key in row:
+                return CheckResult("acceptance_criteria_closed", False, f"criteria_unmet:{key}")
     return CheckResult("acceptance_criteria_closed", True, f"覆盖 {len(criteria)} 条验收条件")
 
 
@@ -202,6 +282,7 @@ CHECKS: dict[str, Callable[[Task, TaskManager], CheckResult]] = {
 
 
 def run_gate(task: Task, mgr: TaskManager, gate_name: str) -> tuple[bool, list[CheckResult]]:
+    """签名与返回不变；内部先跑 checks，再跑 report_checks（advisory=True）。"""
     bundle: ConfigBundle = mgr.bundle
     gates = bundle.workflow.get("gates") or {}
     gate = gates.get(gate_name)
@@ -214,5 +295,12 @@ def run_gate(task: Task, mgr: TaskManager, gate_name: str) -> tuple[bool, list[C
             results.append(CheckResult(name, False, "检查项未实现"))
             continue
         results.append(fn(task, mgr))
+    for name in gate.get("report_checks") or []:
+        fn = CHECKS.get(name)
+        if fn is None:
+            results.append(CheckResult(name, True, "报告项未实现", advisory=True))
+            continue
+        r = fn(task, mgr)
+        results.append(CheckResult(r.name, r.passed, r.detail, advisory=True))
     passed = all(r.passed or r.advisory for r in results)
     return passed, results

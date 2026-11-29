@@ -18,6 +18,7 @@ _TOKEN_RE = re.compile(rf"[{_CJK}]|[a-zA-Z0-9_]+")
 
 class EmbeddingProvider(Protocol):
     dim: int
+    name: str
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
 

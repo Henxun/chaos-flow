@@ -11,14 +11,15 @@ from pathlib import Path
 
 from . import FRAMEWORK_HOME, __version__
 from .checks import run_gate
-from .config import load_bundle, validate_bundle
+from .config import load_bundle
 from .events import EventLog
 from .git_worktree import WorktreeManager, is_git_repo
+from .policy.artifact_validator import extract_section
 from .report import write as write_report
 from .schema_check import BACKEND as SCHEMA_BACKEND
 from .schema_check import load_schema, validate as validate_schema
 from .task_manager import TaskManager, TransitionRefused
-from .util import ChaosError, read_yaml, write_yaml
+from .util import ChaosError, write_yaml
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -77,13 +78,13 @@ def cmd_init(ctx: Ctx) -> int:
         for src in tpl.rglob("*"):
             if src.is_dir():
                 continue
-            rel = src.relative_to(tpl)
-            dest = root / rel
+            rel_path = src.relative_to(tpl)
+            dest = root / rel_path
             if dest.exists() and not args.force:
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
-            created.append(str(rel))
+            created.append(str(rel_path))
 
     _emit({"root": str(root), "created": created}, ctx.json)
     return EXIT_OK
@@ -146,7 +147,6 @@ def cmd_list(ctx: Ctx) -> int:
     if not rows:
         print("没有任务。用 `chaos new \"标题\"` 创建。")
         return EXIT_OK
-    width = max(len(r["title"]) for r in rows)
     print(f"{'ID':<10}{'状态':<16}{'风险':<6}{'得分':<7}{'类型':<20}标题")
     for r in rows:
         print(f"{r['id']:<10}{r['status']:<16}{str(r['risk']):<6}{str(r['score']):<7}{r['type']:<20}{r['title']}")
@@ -264,7 +264,8 @@ def cmd_gate(ctx: Ctx) -> int:
             print(f"门禁 {name}：{'PASS' if passed else 'FAIL'}")
             for r in results:
                 mark = "✔" if r.passed else ("△" if r.advisory else "✘")
-                print(f"  {mark} {r.name}: {r.detail}")
+                tag = "（报告项，不拦截）" if r.advisory else ""
+                print(f"  {mark} {r.name}: {r.detail}{tag}")
         mgr.events.append(
             "gate.passed" if passed else "gate.failed",
             task_id=task.id,
@@ -277,6 +278,64 @@ def cmd_gate(ctx: Ctx) -> int:
     if ctx.json:
         _emit(payload, True)
     return EXIT_OK if ok_all else EXIT_FAIL
+
+
+# ---------------------------------------------------------------- quality
+def cmd_quality(ctx: Ctx) -> int:
+    """统一运行 ruff/mypy/coverage，CI 与 gate 同口径。"""
+    from .quality import reason, run_coverage, run_tool
+
+    quality = ctx.bundle().workflow.get("quality") or {}
+    if not quality:
+        print("错误：workflow.quality 未配置", file=sys.stderr)
+        return EXIT_USAGE
+    cwd = ctx.root
+
+    action = ctx.args.quality_action
+    if action in ("lint", "type"):
+        run = run_tool(action, quality, cwd=cwd)
+        code = EXIT_OK if run.available and run.returncode == 0 else EXIT_FAIL
+        payload = {
+            "tool": run.tool,
+            "argv": list(run.argv),
+            "returncode": run.returncode,
+            "available": run.available,
+            "reason": reason(run),
+            "stdout": run.stdout,
+            "stderr": run.stderr,
+        }
+        if ctx.json:
+            _emit(payload, True)
+        else:
+            print(f"{run.tool}: {'PASS' if code == EXIT_OK else 'FAIL'} (rc={run.returncode})")
+            if run.stdout:
+                print(run.stdout.rstrip())
+            if run.stderr:
+                print(run.stderr.rstrip(), file=sys.stderr)
+        return code
+
+    if action == "coverage":
+        run, report = run_coverage(quality, cwd=cwd)
+        ok = run.available and run.returncode == 0 and report.available and report.returncode == 0
+        payload = {
+            "run": {"argv": list(run.argv), "returncode": run.returncode,
+                    "available": run.available, "reason": reason(run),
+                    "stdout": run.stdout, "stderr": run.stderr},
+            "report": {"argv": list(report.argv), "returncode": report.returncode,
+                       "available": report.available, "reason": reason(report),
+                       "stdout": report.stdout, "stderr": report.stderr},
+        }
+        if ctx.json:
+            _emit(payload, True)
+        else:
+            print(run.stdout.rstrip())
+            print(report.stdout.rstrip())
+            if report.stderr:
+                print(report.stderr.rstrip(), file=sys.stderr)
+        return EXIT_OK if ok else EXIT_FAIL
+
+    print(f"未知 quality 子命令 {action}", file=sys.stderr)
+    return EXIT_USAGE
 
 
 # ---------------------------------------------------------------- risk
@@ -407,8 +466,11 @@ def cmd_validate(ctx: Ctx) -> int:
                 continue
             text = tpl.read_text(encoding="utf-8")
             for section in bundle.artifact_sections().get(name, []):
-                if section.lower() not in text.lower():
-                    problems.append(f"templates/{name} 里没有章节「{section}」，但门禁要求它")
+                sec = extract_section(text, section)
+                if sec.code != "ok":
+                    problems.append(
+                        f"templates/{name} 的章节「{section}」{sec.code}，但门禁要求它"
+                    )
     for schema_file in sorted((FRAMEWORK_HOME / "schemas").glob("*.json")):
         try:
             load_schema(schema_file.name.replace(".schema.json", ""))
@@ -680,6 +742,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gate", help="门禁名（默认跑当前状态上的门禁）")
     p.add_argument("--agent")
     p.set_defaults(func=cmd_gate)
+
+    p = sub.add_parser("quality", help="运行质量工具（lint/type/coverage）")
+    qs = p.add_subparsers(dest="quality_action", required=True)
+    qs.add_parser("lint", help="ruff check")
+    qs.add_parser("type", help="mypy")
+    qs.add_parser("coverage", help="coverage run + report")
+    p.set_defaults(func=cmd_quality)
 
     p = sub.add_parser("risk", help="评估/重评风险")
     p.add_argument("task_id", nargs="?")

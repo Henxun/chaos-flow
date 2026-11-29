@@ -20,6 +20,7 @@ FORBIDDEN_OVERRIDES = (
     ("risk", "factor_scale"),
     ("workflow", "states"),
     ("workflow", "transitions"),
+    ("workflow", "quality"),  # 质量工具命令与覆盖率下限是治理基线
 )
 
 #: 只许收紧的布尔项：值 = "更安全"的取值。
@@ -58,6 +59,73 @@ APPEND_ONLY_LISTS = {
     ("risk", "hard_rules"),
     ("risk", "r2_approval_conditions"),
 }
+
+#: 只报告不拦截的检查（报告项）。治理基线：gates.*.checks 不得列入这些。
+REPORT_ONLY_CHECKS = frozenset({"no_unrelated_changes"})
+
+#: 框架 cmd_init 自行写入 project.yaml 的项目层约定键（无全局对应项）。
+#: 它们是 init 的合法产物，必须让 `chaos validate` 通过，故不纳入未知键告警。
+PROJECT_OWN_KEYS = frozenset({
+    ("memory", "enabled"),
+    ("memory", "project_isolation"),
+    ("memory", "auto_retrieve"),
+    ("memory", "auto_extract"),
+})
+
+
+def _is_project_own(path: tuple[str, ...]) -> bool:
+    """path 是某个项目约定键本身，或其前缀（其子树里仍有约定键）。"""
+    for own in PROJECT_OWN_KEYS:
+        if own[: len(path)] == path:
+            return True
+    return False
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """标准 Levenshtein 距离，用于治理键近拼写检测。"""
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _governance_paths() -> set[tuple[str, ...]]:
+    """所有受治理保护的精确路径（用于未知键近拼写检测）。"""
+    out: set[tuple[str, ...]] = set()
+    out.update(tuple(p) for p in FORBIDDEN_OVERRIDES)
+    out.update(tuple(p) for p in TIGHTEN_ONLY_BOOLS)
+    out.update(tuple(p) for p in TIGHTEN_NUMBERS)
+    out.update(tuple(p) for p in APPEND_ONLY_LISTS)
+    return out
+
+
+def _near_governance(sub_path: tuple[str, ...]) -> str | None:
+    """sub_path 与某治理键的编辑距离 ≤2 时返回该治理键的点分路径。"""
+    dotted = ".".join(sub_path)
+    best: tuple[int, str] | None = None
+    for gp in _governance_paths():
+        d = _edit_distance(dotted, ".".join(gp))
+        if d <= 2 and (best is None or d < best[0]):
+            best = (d, ".".join(gp))
+    return best[1] if best else None
+
+
+def _warn_unknown(sub_path: tuple[str, ...], value: Any, warnings: list[str]) -> None:
+    """为未知子树按叶子路径生成 unknown_config_key 告警（仍由调用方写入）。"""
+    if isinstance(value, dict) and value:
+        for key, child in value.items():
+            _warn_unknown(sub_path + (key,), child, warnings)
+    else:
+        warnings.append("unknown_config_key:" + ".".join(sub_path))
 
 
 
@@ -155,7 +223,7 @@ def _apply_section(bundle: ConfigBundle, section: str, override: dict) -> None:
     if not override:
         return
     current = getattr(bundle, section)
-    setattr(bundle, section, _merge_hardened(current, override, (section,)))
+    setattr(bundle, section, _merge_hardened(current, override, (section,), warnings=bundle.warnings))
 
 
 def _path_in(path: tuple[str, ...], table) -> bool:
@@ -167,7 +235,8 @@ def _path_in(path: tuple[str, ...], table) -> bool:
     return False
 
 
-def _merge_hardened(base: Any, override: Any, path: tuple[str, ...]) -> Any:
+def _merge_hardened(base: Any, override: Any, path: tuple[str, ...], *,
+                    warnings: list[str] | None = None) -> Any:
     if _path_in(path, FORBIDDEN_OVERRIDES):
         raise ChaosError(
             "项目配置不得覆盖 " + ".".join(path) + "：这是治理基线，只允许框架层修改"
@@ -201,8 +270,20 @@ def _merge_hardened(base: Any, override: Any, path: tuple[str, ...]) -> Any:
         for key, value in override.items():
             sub_path = path + (key,)
             if key in out:
-                out[key] = _merge_hardened(out[key], value, sub_path)
+                out[key] = _merge_hardened(out[key], value, sub_path, warnings=warnings)
             else:
+                # 嵌套未知键：治理键近拼写 → fail-closed；框架 init 约定键 → 静默；否则 warning + 仍写入
+                if _is_project_own(sub_path):
+                    out[key] = copy.deepcopy(value)
+                    continue
+                near = _near_governance(sub_path)
+                if near is not None:
+                    raise ChaosError(
+                        f"near_miss:{'.'.join(sub_path)}→{near}："
+                        f"疑似治理键拼写错误，正确键名是 {near}"
+                    )
+                if warnings is not None:
+                    _warn_unknown(sub_path, value, warnings)
                 out[key] = copy.deepcopy(value)
         return out
     return copy.deepcopy(override)

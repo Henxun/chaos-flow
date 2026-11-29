@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import unittest
 
-from helpers import LOW_RISK, Sandbox, filled, template
+from helpers import LOW_RISK, Sandbox, template
 
 from chaos_flow.config import level_for_score, load_bundle
-from chaos_flow.events import EventLog
 from chaos_flow.policy.approval_engine import ApprovalEngine
 from chaos_flow.policy.risk_engine import RiskEngine
-from chaos_flow.policy.transition_guard import TransitionGuard
-from chaos_flow.report import generate
 from chaos_flow.state_machine import StateMachine
-from chaos_flow.task_manager import TaskManager, TransitionRefused
+from chaos_flow.task_manager import TransitionRefused
 from chaos_flow.checks import run_gate
-from chaos_flow.util import ChaosError
 
 
 class RiskEngineTests(unittest.TestCase):
