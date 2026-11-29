@@ -1,6 +1,7 @@
 """Test fixtures for chaos-flow."""
 from __future__ import annotations
 
+import gc
 import re
 import subprocess
 import sys
@@ -48,7 +49,10 @@ class Sandbox:
     """Temporary project root, optionally a real git repository."""
 
     def __init__(self, *, git: bool = False, project_id: str = "sandbox"):
-        self._tmp = tempfile.TemporaryDirectory()
+        # Windows CI：tasks.db 的 sqlite 连接靠引用计数析构释放，叠加杀软可能
+        # 短暂锁库，严格清理会以 WinError 32 误伤用例（166 用例本体全过、
+        # 36 个 ERROR 全是清理阶段）。runner 一次性，临时目录残留无害。
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self._tmp.name).resolve()
         if git:
             self.git("init", "-q")
@@ -95,4 +99,10 @@ class Sandbox:
         return self
 
     def __exit__(self, *exc) -> None:
+        # 先丢弃 manager/bundle 引用并强制 GC，让 sqlite 连接析构释放
+        # tasks.db 句柄（Windows 下打开中的文件不可删除）；仍删不掉的
+        # （如杀软瞬锁）由 ignore_cleanup_errors 容忍。
+        self.manager = None  # type: ignore[assignment]
+        self.bundle = None  # type: ignore[assignment]
+        gc.collect()
         self._tmp.cleanup()
