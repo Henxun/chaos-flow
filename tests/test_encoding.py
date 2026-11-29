@@ -54,16 +54,21 @@ class StdioReconfigureTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             raw = open(Path(td) / "probe.tmp", "wb")
-            self.addCleanup(raw.close)
             wrapper = io.TextIOWrapper(raw, encoding="cp1252")
-            self.addCleanup(wrapper.close)
-            with mock.patch("sys.stdout", wrapper):
-                try:
-                    code = main(["bogus-subcommand"])
-                except SystemExit as exc:  # argparse usage error 走 SystemExit(2)
-                    code = exc.code
-                self.assertEqual(code, 2)
-                self.assertEqual(wrapper.encoding, "utf-8")
+            try:
+                with mock.patch("sys.stdout", wrapper):
+                    try:
+                        code = main(["bogus-subcommand"])
+                    except SystemExit as exc:  # argparse usage error 走 SystemExit(2)
+                        code = exc.code
+                    self.assertEqual(code, 2)
+                    self.assertEqual(wrapper.encoding, "utf-8")
+            finally:
+                # 流必须在 TemporaryDirectory 退出前关闭：Windows 无法删除
+                # 打开中的文件（CI WinError 32 实测；POSIX 允许删打开文件故
+                # 本地全绿未暴露）。放 finally 保证断言失败时也先关流，原报错
+                # 不被清理错误掩盖。
+                wrapper.close()
 
 
 class SubprocessEncodingTests(unittest.TestCase):
