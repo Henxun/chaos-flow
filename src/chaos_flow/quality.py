@@ -33,7 +33,17 @@ def _exec(argv: Sequence[str], *, cwd: Path, timeout: int, tool: str | None = No
         return ToolRun(label, args, 2, "", "empty argv", False)
     try:
         proc = subprocess.run(
-            list(args), cwd=str(cwd), capture_output=True, text=True, timeout=timeout
+            list(args),
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            # 工具输出可能含中文（unittest/coverage 的非 ASCII 输出）。不指定
+            # 编码时按 locale 解码：Windows 上 cp1252 会在 subprocess 的
+            # _readerthread 里抛 UnicodeDecodeError，线程死亡导致 stdout=None
+            # （CI Windows 实测）。显式 UTF-8 + replace，跨平台一致。
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
         )
     except FileNotFoundError:
         return ToolRun(label, args, 127, "", "executable not found", False)
